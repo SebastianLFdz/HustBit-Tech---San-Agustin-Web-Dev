@@ -28,6 +28,16 @@ El proyecto incluye `vercel.json` y `api/index.py`, que indican a Vercel que deb
 
 Cada proyecto puede tener varias imágenes (tabla `proyecto_imagenes`, que la app crea sola la primera vez y en la que copia la imagen de los proyectos existentes). El panel de administración reduce y comprime las fotos en el navegador antes de subirlas, porque Vercel acepta como máximo ~4.5 MB por envío.
 
+### Contraseña del panel de administración
+
+Las contraseñas de la tabla `usuarios` se guardan cifradas (hash de Werkzeug). Para cambiar una, se puede escribir la nueva en texto plano desde el editor SQL de Neon (base `neondb`):
+
+```sql
+UPDATE usuarios SET password = 'nueva-contraseña' WHERE usuario = 'tu-usuario';
+```
+
+La primera vez que se inicia sesión con ella, la aplicación la reemplaza por su versión cifrada. Después de cambiarla, borra esa consulta del historial del editor SQL.
+
 No es necesario establecer un framework desde el panel: Vercel detecta la función Python definida en `api/index.py`.
 
 La aplicación conserva SQLite para desarrollo local. Vercel no ofrece almacenamiento persistente en el sistema de archivos de una función serverless, así que las altas de reseñas y cualquier cambio en `sanagustin.db` no deben considerarse permanentes en producción. Para conservar esos datos hay que conectar una base de datos externa antes de habilitar esa funcionalidad en producción.

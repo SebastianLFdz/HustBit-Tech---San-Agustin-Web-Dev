@@ -1,5 +1,6 @@
 # app.py
 import base64
+import hmac
 import json
 import time
 import urllib.error
@@ -24,6 +25,7 @@ import psycopg
 from psycopg import Connection
 import resend
 from dotenv import load_dotenv
+from werkzeug.security import check_password_hash, generate_password_hash
 
 # Cargar variables locales; en Vercel se usan las variables configuradas en el proyecto.
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -448,6 +450,16 @@ def editar_proyecto(id):
 
     return redirect(url_for('admin', vista='vista-editar-lista'))
 
+def verificar_password(guardada, ingresada):
+    """Devuelve (es_correcta, hay_que_cifrarla)."""
+    guardada = guardada or ""
+    if guardada.startswith(("scrypt:", "pbkdf2:")):
+        return check_password_hash(guardada, ingresada), False
+    # Contraseña antigua en texto plano: se compara y, si coincide, se guarda cifrada.
+    correcta = hmac.compare_digest(guardada.encode(), ingresada.encode())
+    return correcta, correcta
+
+
 @app.route("/login", methods=["GET", "POST"])
 @app.route("/login.html", methods=["GET", "POST"])
 def login():
@@ -463,9 +475,20 @@ def login():
                 (usuario_input,),
             )
             user = cursor.fetchone()
+            correcta, cifrar = (
+                verificar_password(user[2], password_input)
+                if user and password_input
+                else (False, False)
+            )
+            if cifrar:
+                cursor.execute(
+                    "UPDATE usuarios SET password = %s WHERE id = %s",
+                    (generate_password_hash(password_input), user[0]),
+                )
+                db.commit()
             cursor.close()
 
-            if user and user[2] == password_input:
+            if correcta:
                 session["usuario"] = user[1]
                 return redirect(url_for("admin"))
             else:
