@@ -19,6 +19,12 @@ El proyecto incluye `vercel.json` y `api/index.py`, que indican a Vercel que deb
 
 - `SECRET_KEY`: una clave aleatoria para las sesiones.
 - `EMAIL_USER`, `EMAIL_PASS` y, opcionalmente, `RECEIVER_EMAIL`: para el formulario de contacto.
+- `GOOGLE_PLACES_API_KEY`: API key de Google Cloud con **Places API (New)** habilitada. La página Referencias la usa para mostrar la calificación y las reseñas de Google del negocio (Google entrega como máximo 5 reseñas). Sin esta variable, la página muestra solo los enlaces a Google. No la guardes en archivos del repositorio.
+- `GOOGLE_PLACE_ID` (opcional): Place ID del negocio; por defecto `ChIJxzbSh5WXYoYRn0S62IxXRRw` (San Agustín Cocinas Mármol y Granito).
+
+### Imágenes de proyectos
+
+Cada proyecto puede tener varias imágenes (tabla `proyecto_imagenes`, que la app crea sola la primera vez y en la que copia la imagen de los proyectos existentes). El panel de administración reduce y comprime las fotos en el navegador antes de subirlas, porque Vercel acepta como máximo ~4.5 MB por envío.
 
 No es necesario establecer un framework desde el panel: Vercel detecta la función Python definida en `api/index.py`.
 

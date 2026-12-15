@@ -156,6 +156,27 @@
       transform: translateY(-3px);
       box-shadow: 0 8px 20px rgba(191, 168, 136, 0.4);
     }
+    .btn-gold:disabled { opacity: .7; transform: none; }
+
+    /* Galería de imágenes de proyectos */
+    .thumb-proyecto {
+      width: 60px; height: 60px; object-fit: cover;
+      border-radius: 6px; border: 1px solid #444;
+    }
+    .thumb-vacia {
+      width: 60px; height: 60px; border-radius: 6px; border: 1px dashed #555;
+      display: flex; align-items: center; justify-content: center; color: #777;
+    }
+    .thumb-contador { display: block; font-size: .75rem; color: #aaa; margin-top: 4px; }
+    .preview-grid { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+    .preview-grid img { width: 72px; height: 72px; object-fit: cover; border-radius: 6px; border: 1px solid #444; }
+    .galeria-edicion { display: grid; grid-template-columns: repeat(auto-fill, minmax(90px, 1fr)); gap: 10px; }
+    .galeria-edicion label { position: relative; cursor: pointer; margin: 0; }
+    .galeria-edicion img { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 6px; border: 2px solid #444; transition: opacity .2s, border-color .2s; }
+    .galeria-edicion input { position: absolute; top: 6px; left: 6px; width: 18px; height: 18px; accent-color: #dc3545; }
+    .galeria-edicion input:checked + img { opacity: .35; border-color: #dc3545; }
+    .galeria-edicion .portada { position: absolute; bottom: 6px; left: 6px; font-size: .65rem; background: var(--gold); color: #1e232d; padding: 1px 6px; border-radius: 10px; font-weight: 700; }
+    .form-error { color: #ff8a8a; font-size: .9rem; margin-top: 10px; }
 
     :root{
       --gold:#bfa888;
@@ -548,7 +569,7 @@
             
             <div class="admin-card">
                 <h3 class="text-center"><i class="fa-solid fa-folder-plus me-2"></i> Agregar Nuevo Proyecto</h3>
-                <form action="/admin/proyectos/crear" method="POST" enctype="multipart/form-data">
+                <form action="/admin/proyectos/crear" method="POST" enctype="multipart/form-data" class="form-imagenes">
                     <div class="mb-4 text-start">
                         <label class="form-label">Título del Proyecto <span class="text-danger">*</span></label>
                         <input type="text" name="titulo" class="form-control" placeholder="Ej. Cocina Residencial Minimalista" required>
@@ -563,13 +584,16 @@
                             <input type="date" name="fecha" class="form-control">
                         </div>
                         <div class="col-md-6 mb-4">
-                            <label class="form-label">Imagen Principal <span class="text-danger">*</span></label>
-                            <input type="file" name="imagen" class="form-control" accept="image/*" required>
+                            <label class="form-label">Imágenes del Proyecto <span class="text-danger">*</span></label>
+                            <input type="file" name="imagenes" class="form-control" accept="image/*" multiple required>
+                            <small style="color: #888; font-size: 0.8rem;">Puedes seleccionar varias. La primera será la portada.</small>
+                            <div class="preview-grid"></div>
                         </div>
                     </div>
                     <button type="submit" class="btn-gold">
                         <i class="fa-solid fa-cloud-arrow-up me-2"></i> Guardar Proyecto
                     </button>
+                    <div class="form-error" role="alert"></div>
                 </form>
             </div>
         </div>
@@ -603,10 +627,12 @@
                                 {% for proyecto in proyectos %}
                                 <tr>
                                     <td>
-                                        <!-- Ajusta la ruta dependiendo de cómo guardes las imágenes -->
-                                        <img src="{{ url_for('static', filename='uploads/' + proyecto.imagen_url) }}" 
-                                             alt="Imagen" 
-                                             style="width: 60px; height: 60px; object-fit: cover; border-radius: 6px; border: 1px solid #444;">
+                                        {% if proyecto.imagenes %}
+                                        <img src="{{ url_for('imagen_proyecto', imagen_id=proyecto.imagenes[0]) }}" alt="Portada" class="thumb-proyecto">
+                                        <span class="thumb-contador">{{ proyecto.imagenes | length }} foto{{ 's' if proyecto.imagenes | length != 1 }}</span>
+                                        {% else %}
+                                        <div class="thumb-vacia"><i class="fa-regular fa-image"></i></div>
+                                        {% endif %}
                                     </td>
                                     <td class="fw-bold">{{ proyecto.titulo }}</td>
                                     <td class="text-center">
@@ -660,9 +686,12 @@
                                 {% for proyecto in proyectos %}
                                 <tr>
                                     <td>
-                                        <img src="{{ url_for('static', filename='uploads/' + proyecto.imagen_url) }}" 
-                                             alt="Imagen" 
-                                             style="width: 60px; height: 60px; object-fit: cover; border-radius: 6px; border: 1px solid #444;">
+                                        {% if proyecto.imagenes %}
+                                        <img src="{{ url_for('imagen_proyecto', imagen_id=proyecto.imagenes[0]) }}" alt="Portada" class="thumb-proyecto">
+                                        <span class="thumb-contador">{{ proyecto.imagenes | length }} foto{{ 's' if proyecto.imagenes | length != 1 }}</span>
+                                        {% else %}
+                                        <div class="thumb-vacia"><i class="fa-regular fa-image"></i></div>
+                                        {% endif %}
                                     </td>
                                     <td class="fw-bold">{{ proyecto.titulo }}</td>
                                     <td class="text-center">
@@ -681,7 +710,7 @@
                                         <h5 class="modal-title" style="color: var(--gold);">Editar Proyecto</h5>
                                         <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Cerrar"></button>
                                       </div>
-                                      <form action="/admin/proyectos/editar/{{ proyecto.id }}" method="POST" enctype="multipart/form-data">
+                                      <form action="/admin/proyectos/editar/{{ proyecto.id }}" method="POST" enctype="multipart/form-data" class="form-imagenes">
                                           <div class="modal-body text-start">
                                               
                                               <!-- Título -->
@@ -702,12 +731,30 @@
                                                   <textarea name="descripcion" class="form-control" rows="3" style="background: rgba(255,255,255,0.05); border: 1px solid #444; color: white;" required>{{ proyecto.descripcion }}</textarea>
                                               </div>
 
-                                              <!-- Imagen Opcional -->
+                                              <!-- Imágenes actuales -->
+                                              {% if proyecto.imagenes %}
                                               <div class="mb-3">
-                                                  <label class="form-label" style="color: #aaa; font-size: 0.9rem;">Nueva Imagen (Opcional)</label>
-                                                  <input type="file" name="imagen" class="form-control" style="background: rgba(255,255,255,0.05); border: 1px solid #444; color: white;" accept="image/*">
-                                                  <small style="color: #888; font-size: 0.8rem;">Deja este campo vacío si deseas conservar la imagen actual.</small>
+                                                  <label class="form-label" style="color: #aaa; font-size: 0.9rem;">Imágenes actuales <small style="color: #888;">(marca las que quieras quitar)</small></label>
+                                                  <div class="galeria-edicion">
+                                                      {% for imagen_id in proyecto.imagenes %}
+                                                      <label title="Marcar para quitar">
+                                                          <input type="checkbox" name="eliminar_imagenes" value="{{ imagen_id }}" aria-label="Quitar imagen {{ loop.index }}">
+                                                          <img src="{{ url_for('imagen_proyecto', imagen_id=imagen_id) }}" alt="Imagen {{ loop.index }}" loading="lazy">
+                                                          {% if loop.first %}<span class="portada">Portada</span>{% endif %}
+                                                      </label>
+                                                      {% endfor %}
+                                                  </div>
                                               </div>
+                                              {% endif %}
+
+                                              <!-- Agregar imágenes -->
+                                              <div class="mb-3">
+                                                  <label class="form-label" style="color: #aaa; font-size: 0.9rem;">Agregar imágenes (opcional)</label>
+                                                  <input type="file" name="imagenes" class="form-control" style="background: rgba(255,255,255,0.05); border: 1px solid #444; color: white;" accept="image/*" multiple>
+                                                  <small style="color: #888; font-size: 0.8rem;">Se agregan al final de la galería. Puedes seleccionar varias.</small>
+                                                  <div class="preview-grid"></div>
+                                              </div>
+                                              <div class="form-error" role="alert"></div>
 
                                           </div>
                                           <div class="modal-footer" style="border-top: 1px solid rgba(191,168,136,0.2);">
@@ -744,6 +791,9 @@
                 </h3>
                 <p class="text-center mb-4" style="color: #aaa; font-size: 0.9rem;">
                     Listado de testimonios registrados. Haz clic en "Borrar" para eliminar una reseña del sitio.
+                </p>
+                <p class="text-center mb-4" style="color: var(--gold); font-size: 0.85rem;">
+                    <i class="fa-brands fa-google me-1"></i> La página pública de Referencias ahora muestra las reseñas de Google; estas reseñas antiguas solo se ven aquí.
                 </p>
 
                 <div class="table-responsive">
@@ -831,10 +881,102 @@
     document.addEventListener('DOMContentLoaded', function() {
       const urlParams = new URLSearchParams(window.location.search);
       const vistaActiva = urlParams.get('vista');
-      
+
       if (vistaActiva) {
         mostrarVista(vistaActiva);
       }
+    });
+
+    // ---- Subida de varias imágenes ----
+    // Vercel acepta máximo ~4.5 MB por envío, así que las fotos se reducen y comprimen
+    // en el navegador antes de subirlas (una foto de celular de 4 MB queda en ~300 KB).
+    const LIMITE_ENVIO = 4 * 1024 * 1024;
+
+    function cargarImagen(archivo) {
+      return new Promise(function(ok, falla) {
+        const url = URL.createObjectURL(archivo);
+        const img = new Image();
+        img.onload = function() { URL.revokeObjectURL(url); ok(img); };
+        img.onerror = function() { URL.revokeObjectURL(url); falla(new Error('Imagen no legible')); };
+        img.src = url;
+      });
+    }
+
+    async function comprimirImagen(archivo, maxLado, calidad) {
+      if (archivo.type === 'image/gif') return archivo;
+      try {
+        const img = await cargarImagen(archivo);
+        const escala = Math.min(1, maxLado / Math.max(img.naturalWidth, img.naturalHeight));
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.round(img.naturalWidth * escala);
+        canvas.height = Math.round(img.naturalHeight * escala);
+        const ctx = canvas.getContext('2d');
+        ctx.fillStyle = '#fff'; // fondo blanco para PNG con transparencia
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        const blob = await new Promise(function(ok) { canvas.toBlob(ok, 'image/jpeg', calidad); });
+        if (!blob || blob.size >= archivo.size) return archivo;
+        return new File([blob], archivo.name.replace(/\.[^.]+$/, '') + '.jpg', { type: 'image/jpeg' });
+      } catch (e) {
+        return archivo; // si el navegador no puede leerla, se sube tal cual
+      }
+    }
+
+    async function prepararImagenes(archivos) {
+      let maxLado = 1600, calidad = 0.82, listas = [];
+      for (let intento = 0; intento < 4; intento++) {
+        listas = await Promise.all(archivos.map(function(a) { return comprimirImagen(a, maxLado, calidad); }));
+        const total = listas.reduce(function(suma, a) { return suma + a.size; }, 0);
+        if (total <= LIMITE_ENVIO) return listas;
+        maxLado = Math.round(maxLado * 0.8);
+        calidad = Math.max(0.5, calidad - 0.1);
+      }
+      throw new Error('Las imágenes siguen pesando demasiado. Sube menos imágenes a la vez (puedes agregar más después desde "Editar").');
+    }
+
+    document.querySelectorAll('form.form-imagenes').forEach(function(form) {
+      // En los modales de edición el <form> queda vacío al estar el modal dentro de la tabla
+      // (el navegador mueve sus campos), por eso se buscan con form.elements y no con querySelector.
+      const input = form.elements.namedItem('imagenes');
+      const boton = Array.from(form.elements).find(function(el) { return el.type === 'submit'; });
+      const contenedor = form.closest('.modal-content') || form;
+      const preview = contenedor.querySelector('.preview-grid');
+      const error = contenedor.querySelector('.form-error');
+
+      // Vista previa de las imágenes elegidas
+      input.addEventListener('change', function() {
+        preview.innerHTML = '';
+        Array.from(input.files).forEach(function(archivo) {
+          const img = document.createElement('img');
+          img.src = URL.createObjectURL(archivo);
+          img.alt = archivo.name;
+          img.onload = function() { URL.revokeObjectURL(img.src); };
+          preview.appendChild(img);
+        });
+      });
+
+      form.addEventListener('submit', async function(ev) {
+        ev.preventDefault();
+        const textoBoton = boton.innerHTML;
+        boton.disabled = true;
+        boton.innerHTML = '<i class="fa-solid fa-spinner fa-spin me-2"></i> Subiendo...';
+        error.textContent = '';
+        try {
+          const datos = new FormData(form);
+          datos.delete('imagenes');
+          const listas = await prepararImagenes(Array.from(input.files));
+          listas.forEach(function(archivo) { datos.append('imagenes', archivo, archivo.name); });
+
+          const resp = await fetch(form.action, { method: 'POST', body: datos });
+          if (resp.status === 413) throw new Error('El envío es demasiado grande. Sube menos imágenes a la vez.');
+          if (!resp.ok) throw new Error('No se pudo guardar (error ' + resp.status + '). Intenta de nuevo.');
+          window.location.href = resp.url;
+        } catch (e) {
+          error.textContent = e.message;
+          boton.disabled = false;
+          boton.innerHTML = textoBoton;
+        }
+      });
     });
   </script>
 

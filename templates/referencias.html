@@ -54,7 +54,21 @@
     .review-comment {
       color: #e8e4dc;
       font-size: 0.95rem;
+      white-space: pre-line;
     }
+
+    /* Reseñas de Google */
+    .rating-big{font-size:56px;font-weight:700;color:#fff;line-height:1;}
+    .stars{color:var(--gold);letter-spacing:2px;}
+    .google-badge{display:inline-flex;align-items:center;gap:8px;color:#e2e8f0;font-size:.9rem;}
+    .google-badge i{color:var(--gold);}
+    .review-avatar{width:44px;height:44px;border-radius:50%;object-fit:cover;box-shadow:none;flex-shrink:0;}
+    .review-initial{width:44px;height:44px;border-radius:50%;flex-shrink:0;display:flex;align-items:center;justify-content:center;
+      background:linear-gradient(135deg,var(--gold),#8a7356);color:#fff;font-weight:700;}
+    .review-author{color:#fff;font-weight:600;}
+    .review-author:hover{color:var(--gold);}
+    .btn-outline-gold{border:1px solid rgba(191,168,136,.5);color:var(--gold);border-radius:28px;padding:8px 16px;font-weight:600;}
+    .btn-outline-gold:hover{background:rgba(191,168,136,.12);color:#fff;border-color:var(--gold);}
 
     /* NAV */
     .navbar {
@@ -177,87 +191,77 @@
       <h2 class="section-title">Lo que Nuestros Clientes Dicen</h2>
       <p class="section-lead">Nos enorgullece compartir la satisfacción de nuestros clientes, quienes confían en San Agustín Cocinas.</p>
 
+      {% macro estrellas(valor) -%}
+        {%- set llenas = valor | int -%}
+        {%- set media = (valor - llenas) >= 0.5 -%}
+        <span class="stars" aria-label="{{ valor }} de 5 estrellas">
+          {%- for _ in range(llenas) %}<i class="fa-solid fa-star"></i>{% endfor -%}
+          {%- if media %}<i class="fa-solid fa-star-half-stroke"></i>{% endif -%}
+          {%- for _ in range(5 - llenas - (1 if media else 0)) %}<i class="fa-regular fa-star"></i>{% endfor -%}
+        </span>
+      {%- endmacro %}
+
       <div class="row g-5">
-        <!-- Columna Izquierda: Panel tipo Amazon y Formulario -->
+        <!-- Columna Izquierda: Resumen de Google -->
         <div class="col-md-4">
-          <div class="card-dark mb-4">
-            <h3 class="fw-bold text-white mb-0">{{ promedio }} de 5</h3>
-            <p class="text-muted small">{{ total }} calificaciones globales</p>
-            
-            <!-- Barras de Filtro -->
-            <div class="mt-4">
-              {% for star in [5, 4, 3, 2, 1] %}
-              <a href="?stars={{ star }}" class="d-flex align-items-center text-decoration-none text-muted mb-2">
-                <span style="min-width: 60px;">{{ star }} est.</span>
-                <div class="progress flex-grow-1 mx-2" style="height: 12px; background: rgba(243, 241, 241, 0.1);">
-                  <div class="progress-bar" role="progressbar" {{ 'style="width:' ~ pct[star] ~ '; background-color:var(--gold);"' }}></div>
-                </div>
-                <span style="min-width: 40px; text-align: right;">{{ pct[star]|int }}%</span>
-              </a>
-              {% endfor %}
-              {% if filtro %}
-                <a href="/referencias" class="btn btn-outline-light btn-sm mt-3 w-100">Borrar filtro</a>
-              {% endif %}
-            </div>
-          </div>
-
-          <!-- Formulario de Nueva Reseña -->
-          <div class="card-dark">
-            <h5 class="text-white mb-3">Deja tu reseña</h5>
-            <form method="POST" action="/referencias">
-              <div class="mb-3">
-                <input type="text" class="form-control bg-transparent text-white border-secondary" name="nombre" placeholder="Tu Nombre" required>
-              </div>
-              
-              <!-- Selector de estrellas interactivo -->
-              <div class="mb-3">
-                <label class="form-label text-muted">
-                  Calificación: <span id="star-val" style="color:var(--gold); font-weight:bold;">5.0</span> 
-                  <i class="fa-solid fa-star" style="color:var(--gold);"></i>
-                </label>
-                <input type="range" class="form-range" name="calificacion" min="1" max="5" step="0.5" value="5.0" oninput="document.getElementById('star-val').innerText = parseFloat(this.value).toFixed(1);">
-              </div>
-
-              <div class="mb-3">
-                <textarea class="form-control bg-transparent text-white border-secondary" name="comentario" rows="3" placeholder="¿Qué te pareció nuestro trabajo?" required></textarea>
-              </div>
-              <button type="submit" class="btn nav-login w-100">Publicar reseña</button>
-            </form>
+          <div class="card-dark text-center">
+            <div class="google-badge mb-3"><i class="fa-brands fa-google"></i> Reseñas de Google</div>
+            {% if google and google.calificacion %}
+              <div class="rating-big">{{ '%.1f' | format(google.calificacion) }}</div>
+              <div class="my-2">{{ estrellas(google.calificacion) }}</div>
+              <p class="text-muted small mb-4">{{ google.total }} opiniones en Google</p>
+            {% else %}
+              <p class="text-muted mb-4">Conoce la experiencia de nuestros clientes en nuestro perfil de Google.</p>
+            {% endif %}
+            <a href="{{ escribir_resena_url }}" target="_blank" rel="noopener" class="btn nav-login w-100 mb-2">
+              <i class="fa-solid fa-pen me-1"></i> Escribir una reseña
+            </a>
+            <a href="{{ google.maps_url if google else maps_url }}" target="_blank" rel="noopener" class="btn btn-outline-gold w-100">
+              Ver todas en Google
+            </a>
           </div>
         </div>
 
-        <!-- Columna Derecha: Lista de Reseñas Dinámicas -->
+        <!-- Columna Derecha: Reseñas de Google -->
         <div class="col-md-8">
           <div class="row g-4">
-            {% for rev in reviews %}
+            {% for rev in (google.resenas if google else []) %}
             <div class="col-12">
-              <div class="card-dark border-0 shadow-sm">
-                <div class="d-flex justify-content-between align-items-start mb-2">
-                  <h6 class="fw-bold text-white mb-0">{{ rev[0] }}</h6>
-                  <small class="text-muted">{{ rev[3] }}</small>
+              <article class="card-dark border-0 shadow-sm">
+                <div class="d-flex align-items-center gap-3 mb-2">
+                  {% if rev.foto %}
+                    <img src="{{ rev.foto }}" alt="" class="review-avatar" referrerpolicy="no-referrer" loading="lazy">
+                  {% else %}
+                    <div class="review-initial" aria-hidden="true">{{ rev.autor[:1] | upper }}</div>
+                  {% endif %}
+                  <div class="flex-grow-1">
+                    {% if rev.autor_url %}
+                      <a href="{{ rev.autor_url }}" target="_blank" rel="noopener" class="review-author">{{ rev.autor }}</a>
+                    {% else %}
+                      <span class="review-author">{{ rev.autor }}</span>
+                    {% endif %}
+                    <div class="small text-muted">{{ rev.fecha }}</div>
+                  </div>
+                  <i class="fa-brands fa-google text-muted" title="Publicada en Google"></i>
                 </div>
-                
-                <!-- Lógica de Jinja para renderizar estrellas exactas y medias estrellas -->
-                <div class="mb-3" style="color: var(--gold);">
-                  {% set full_stars = rev[2] | int %}
-                  {% set half_star = (rev[2] - full_stars) >= 0.5 %}
-                  {% set empty_stars = 5 - full_stars - (1 if half_star else 0) %}
-                  
-                  {% for _ in range(full_stars) %}<i class="fa-solid fa-star"></i>{% endfor %}
-                  {% if half_star %}<i class="fa-solid fa-star-half-stroke"></i>{% endif %}
-                  {% for _ in range(empty_stars) %}<i class="fa-regular fa-star"></i>{% endfor %}
-                </div>
-
-                <p class="review-comment m-0">"{{ rev[1] }}"</p>
-              </div>
+                <div class="mb-2">{{ estrellas(rev.calificacion) }}</div>
+                {% if rev.texto %}<p class="review-comment m-0">{{ rev.texto }}</p>{% endif %}
+              </article>
             </div>
             {% else %}
-            <div class="col-12 text-center py-5">
-              <i class="fa-regular fa-comment-dots fa-3x mb-3 text-secondary"></i>
-              <p class="text-muted">No hay reseñas que coincidan con este filtro. ¡Sé el primero en opinar!</p>
+            <div class="col-12 text-center py-5 card-dark">
+              <i class="fa-brands fa-google fa-3x mb-3" style="color:var(--gold);"></i>
+              <p class="text-muted mb-3">Lee lo que opinan nuestros clientes directamente en Google.</p>
+              <a href="{{ maps_url }}" target="_blank" rel="noopener" class="btn btn-outline-gold">Ver reseñas en Google</a>
             </div>
             {% endfor %}
           </div>
+          {% if google and google.resenas %}
+            <p class="text-muted small text-end mt-3 mb-0">
+              Se muestran las reseñas más relevantes según Google.
+              <a href="{{ google.maps_url }}" target="_blank" rel="noopener" style="color:var(--gold);">Ver las {{ google.total }} opiniones</a>
+            </p>
+          {% endif %}
         </div>
       </div>
     </div>

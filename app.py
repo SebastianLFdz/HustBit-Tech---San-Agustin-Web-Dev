@@ -1,11 +1,16 @@
 # app.py
 import base64
-from werkzeug.utils import secure_filename
+import json
+import time
+import urllib.error
+import urllib.request
 import os
 import psycopg
-from psycopg.rows import dict_row
+from psycopg.rows import dict_row, tuple_row
 from flask import (
     Flask,
+    Response,
+    abort,
     g,
     redirect,
     render_template,
@@ -59,6 +64,146 @@ def render_with_user(filename, **kwargs):
     return render_template(filename, **kwargs)
 
 
+# ---- Imágenes de proyectos (varias por proyecto) ----
+# Se guardan como data URL en la tabla proyecto_imagenes y se sirven desde
+# /proyectos/imagen/<id>, así el HTML no carga megas de base64 (Vercel corta en 4.5 MB).
+_tabla_imagenes_lista = False
+
+
+def asegurar_tabla_imagenes(conn):
+    """Crea proyecto_imagenes la primera vez y copia ahí la imagen de los proyectos existentes."""
+    global _tabla_imagenes_lista
+    if _tabla_imagenes_lista:
+        return
+    with conn.cursor(row_factory=tuple_row) as cur:
+        # El candado evita que dos instancias de Vercel creen/copien a la vez.
+        cur.execute("SELECT pg_advisory_xact_lock(724501)")
+        cur.execute("SELECT to_regclass('public.proyecto_imagenes')")
+        if cur.fetchone()[0] is None:
+            cur.execute(
+                """
+                CREATE TABLE proyecto_imagenes (
+                    id SERIAL PRIMARY KEY,
+                    proyecto_id INTEGER NOT NULL REFERENCES proyectos(id) ON DELETE CASCADE,
+                    imagen TEXT NOT NULL,
+                    orden INTEGER NOT NULL DEFAULT 0
+                )
+                """
+            )
+            cur.execute(
+                "CREATE INDEX idx_proyecto_imagenes_proyecto ON proyecto_imagenes (proyecto_id, orden, id)"
+            )
+            cur.execute(
+                "INSERT INTO proyecto_imagenes (proyecto_id, imagen, orden) "
+                "SELECT id, imagen_url, 0 FROM proyectos WHERE imagen_url <> ''"
+            )
+    conn.commit()
+    _tabla_imagenes_lista = True
+
+
+def leer_imagenes_subidas():
+    """Convierte las imágenes del formulario (campo múltiple 'imagenes' o el antiguo 'imagen') a data URL."""
+    archivos = request.files.getlist("imagenes") + request.files.getlist("imagen")
+    imagenes = []
+    for archivo in archivos:
+        if not archivo or not archivo.filename:
+            continue
+        mime_type = archivo.mimetype or "image/jpeg"
+        if not mime_type.startswith("image/"):
+            continue
+        contenido = archivo.read()
+        if contenido:
+            imagenes.append(f"data:{mime_type};base64,{base64.b64encode(contenido).decode('utf-8')}")
+    return imagenes
+
+
+def guardar_imagenes(conn, proyecto_id, imagenes):
+    """Agrega imágenes al final de la galería del proyecto (sin hacer commit)."""
+    with conn.cursor(row_factory=tuple_row) as cur:
+        cur.execute(
+            "SELECT COALESCE(MAX(orden), -1) + 1 FROM proyecto_imagenes WHERE proyecto_id = %s",
+            (proyecto_id,),
+        )
+        siguiente = cur.fetchone()[0]
+        cur.executemany(
+            "INSERT INTO proyecto_imagenes (proyecto_id, imagen, orden) VALUES (%s, %s, %s)",
+            [(proyecto_id, imagen, siguiente + i) for i, imagen in enumerate(imagenes)],
+        )
+
+
+def imagenes_por_proyecto(conn):
+    """{proyecto_id: [id_imagen, ...]} en el orden de la galería (la primera es la portada)."""
+    galerias = {}
+    with conn.cursor(row_factory=tuple_row) as cur:
+        cur.execute("SELECT proyecto_id, id FROM proyecto_imagenes ORDER BY orden, id")
+        for proyecto_id, imagen_id in cur.fetchall():
+            galerias.setdefault(proyecto_id, []).append(imagen_id)
+    return galerias
+
+
+# ---- Reseñas de Google (Places API) ----
+# Requiere la variable de entorno GOOGLE_PLACES_API_KEY (configurarla en Vercel, nunca en el repo).
+GOOGLE_PLACE_ID = os.environ.get("GOOGLE_PLACE_ID", "ChIJxzbSh5WXYoYRn0S62IxXRRw")
+GOOGLE_MAPS_URL = (
+    "https://www.google.com/maps/search/?api=1&query=San+Agust%C3%ADn+Cocinas+M%C3%A1rmol+y+Granito"
+    f"&query_place_id={GOOGLE_PLACE_ID}"
+)
+GOOGLE_ESCRIBIR_RESENA_URL = f"https://search.google.com/local/writereview?placeid={GOOGLE_PLACE_ID}"
+GOOGLE_RESENAS_TTL = 6 * 60 * 60  # segundos entre consultas a Google por instancia
+_cache_google = {"datos": None, "expira": 0.0}
+
+
+def obtener_resenas_google():
+    """Calificación, total y reseñas (Google entrega máx. 5). None si no hay API key o Google falla."""
+    api_key = os.environ.get("GOOGLE_PLACES_API_KEY")
+    if not api_key:
+        return None
+
+    ahora = time.time()
+    if ahora < _cache_google["expira"]:
+        return _cache_google["datos"]
+
+    peticion = urllib.request.Request(
+        f"https://places.googleapis.com/v1/places/{GOOGLE_PLACE_ID}?languageCode=es",
+        headers={
+            "X-Goog-Api-Key": api_key,
+            "X-Goog-FieldMask": "rating,userRatingCount,reviews,googleMapsUri",
+        },
+    )
+    try:
+        with urllib.request.urlopen(peticion, timeout=6) as respuesta:
+            lugar = json.load(respuesta)
+    except Exception as e:
+        detalle = e.read()[:300] if isinstance(e, urllib.error.HTTPError) else ""
+        print("Error consultando reseñas de Google:", type(e).__name__, e, detalle)
+        # Reintenta en 10 minutos; mientras tanto se usa el último resultado bueno (si hay).
+        _cache_google["expira"] = ahora + 600
+        return _cache_google["datos"]
+
+    resenas = []
+    for r in lugar.get("reviews", []):
+        autor = r.get("authorAttribution", {})
+        resenas.append(
+            {
+                "autor": autor.get("displayName", "Cliente de Google"),
+                "autor_url": autor.get("uri"),
+                "foto": autor.get("photoUri"),
+                "calificacion": int(r.get("rating", 0)),
+                "texto": (r.get("text") or r.get("originalText") or {}).get("text", ""),
+                "fecha": r.get("relativePublishTimeDescription", ""),
+            }
+        )
+
+    datos = {
+        "calificacion": lugar.get("rating"),
+        "total": lugar.get("userRatingCount", 0),
+        "maps_url": lugar.get("googleMapsUri") or GOOGLE_MAPS_URL,
+        "resenas": resenas,
+    }
+    _cache_google.update(datos=datos, expira=ahora + GOOGLE_RESENAS_TTL)
+    return datos
+
+
 # ---- Rutas HTML ----
 @app.route("/")
 def index():
@@ -71,66 +216,16 @@ def about():
     return render_with_user("about.html")
 
 
-@app.route("/referencias", methods=["GET", "POST"])
-@app.route("/referencias.html", methods=["GET", "POST"])
+@app.route("/referencias")
+@app.route("/referencias.html")
 def referencias():
-    db = get_db()
-    cursor = db.cursor()
-
-    if request.method == "POST":
-        nombre = request.form.get("nombre", "Anónimo").strip()
-        comentario = request.form.get("comentario", "").strip()
-        try:
-            calificacion = float(request.form.get("calificacion", 5.0))
-        except ValueError:
-            calificacion = 5.0
-
-        cursor.execute(
-            "INSERT INTO reviews (nombre, comentario, calificacion) VALUES (%s, %s, %s)",
-            (nombre, comentario, calificacion),
-        )
-        db.commit()
-
-    filtro = request.args.get("stars")
-
-    if filtro:
-        cursor.execute(
-            "SELECT nombre, comentario, calificacion, date(fecha) FROM reviews WHERE CAST(calificacion AS INTEGER) = %s ORDER BY fecha DESC",
-            (int(filtro),),
-        )
-    else:
-        cursor.execute(
-            "SELECT nombre, comentario, calificacion, date(fecha) FROM reviews ORDER BY fecha DESC"
-        )
-
-    reviews = cursor.fetchall()
-
-    cursor.execute("SELECT calificacion FROM reviews")
-    all_ratings = [row[0] for row in cursor.fetchall()]
-
-    cursor.close()
-
-    total_reviews = len(all_ratings)
-    promedio = sum(all_ratings) / total_reviews if total_reviews > 0 else 0.0
-
-    estrellas_count = {5: 0, 4: 0, 3: 0, 2: 0, 1: 0}
-    for r in all_ratings:
-        nivel = int(r)
-        if nivel in estrellas_count:
-            estrellas_count[nivel] += 1
-
-    estrellas_pct = {
-        k: (v / total_reviews * 100 if total_reviews > 0 else 0)
-        for k, v in estrellas_count.items()
-    }
-
+    # Las referencias públicas vienen solo de Google; las reseñas antiguas de la
+    # tabla 'reviews' siguen guardadas y visibles en el panel de administración.
     return render_with_user(
         "referencias.html",
-        reviews=reviews,
-        total=total_reviews,
-        promedio=round(promedio, 1),
-        pct=estrellas_pct,
-        filtro=filtro,
+        google=obtener_resenas_google(),
+        maps_url=GOOGLE_MAPS_URL,
+        escribir_resena_url=GOOGLE_ESCRIBIR_RESENA_URL,
     )
 
 
@@ -230,12 +325,16 @@ def admin():
         
     try:
         conn = get_db_connection()
+        asegurar_tabla_imagenes(conn)
         cursor = conn.cursor()
-        
-        # Consultar proyectos
-        cursor.execute("SELECT * FROM proyectos ORDER BY id DESC")
+
+        # Consultar proyectos (sin las imágenes en base64; se cargan por URL)
+        cursor.execute("SELECT id, titulo, descripcion, fecha FROM proyectos ORDER BY id DESC")
         proyectos = cursor.fetchall()
-        
+        galerias = imagenes_por_proyecto(conn)
+        for proyecto in proyectos:
+            proyecto["imagenes"] = galerias.get(proyecto["id"], [])
+
         # Consultar reseñas de la tabla 'reviews'
         cursor.execute("SELECT * FROM reviews ORDER BY id DESC")
         referencias = cursor.fetchall()
@@ -303,35 +402,35 @@ def editar_proyecto(id):
     titulo = request.form.get('titulo')
     fecha = request.form.get('fecha')
     descripcion = request.form.get('descripcion')
-    imagen_file = request.files.get('imagen')
+    quitar = [int(i) for i in request.form.getlist('eliminar_imagenes') if i.isdigit()]
+    nuevas = leer_imagenes_subidas()
 
     try:
         conn = get_db_connection()
+        asegurar_tabla_imagenes(conn)
         cursor = conn.cursor()
 
-        # Evaluamos si se seleccionó una NUEVA imagen
-        if imagen_file and imagen_file.filename != '':
-            filename = secure_filename(imagen_file.filename)
-            
-            # Guardamos la imagen en la carpeta static/uploads
-            upload_path = os.path.join('static', 'uploads')
-            os.makedirs(upload_path, exist_ok=True)
-            imagen_file.save(os.path.join(upload_path, filename))
+        # Quitamos las imágenes marcadas (solo si pertenecen a este proyecto)
+        if quitar:
+            cursor.execute(
+                "DELETE FROM proyecto_imagenes WHERE proyecto_id = %s AND id = ANY(%s)",
+                (id, quitar),
+            )
 
-            # Actualizamos TODOS los campos en Neon, incluyendo la nueva imagen
-            cursor.execute("""
-                UPDATE proyectos 
-                SET titulo = %s, fecha = %s, descripcion = %s, imagen_url = %s 
-                WHERE id = %s
-            """, (titulo, fecha, descripcion, filename, id))
+        # Agregamos las nuevas al final de la galería
+        if nuevas:
+            guardar_imagenes(conn, id, nuevas)
 
-        else:
-            # Si el campo de imagen quedó vacío, mantenemos la imagen actual y solo actualizamos textos
-            cursor.execute("""
-                UPDATE proyectos 
-                SET titulo = %s, fecha = %s, descripcion = %s 
-                WHERE id = %s
-            """, (titulo, fecha, descripcion, id))
+        # Actualizamos textos; imagen_url guarda la portada (primera imagen) por compatibilidad
+        cursor.execute("""
+            UPDATE proyectos
+            SET titulo = %s, fecha = %s, descripcion = %s,
+                imagen_url = COALESCE(
+                    (SELECT imagen FROM proyecto_imagenes
+                     WHERE proyecto_id = proyectos.id ORDER BY orden, id LIMIT 1),
+                    imagen_url)
+            WHERE id = %s
+        """, (titulo, fecha, descripcion, id))
 
         conn.commit()
         cursor.close()
@@ -385,12 +484,14 @@ def logout():
 @app.route("/proyectos.html")
 def proyectos():
     db = get_db()
+    asegurar_tabla_imagenes(db)
     cursor = db.cursor()
     cursor.execute(
-        "SELECT id, titulo, descripcion, date(fecha), imagen_url FROM proyectos ORDER BY fecha DESC, id DESC"
+        "SELECT id, titulo, descripcion, date(fecha) FROM proyectos ORDER BY fecha DESC, id DESC"
     )
     proyectos_db = cursor.fetchall()
     cursor.close()
+    galerias = imagenes_por_proyecto(db)
 
     lista_proyectos = []
     for p in proyectos_db:
@@ -400,11 +501,37 @@ def proyectos():
                 "titulo": p[1],
                 "descripcion": p[2],
                 "fecha": str(p[3]),
-                "imagen_url": p[4],
+                "imagenes": [
+                    url_for("imagen_proyecto", imagen_id=i) for i in galerias.get(p[0], [])
+                ],
             }
         )
 
     return render_with_user("proyectos.html", proyectos=lista_proyectos)
+
+
+@app.route("/proyectos/imagen/<int:imagen_id>")
+def imagen_proyecto(imagen_id):
+    db = get_db()
+    asegurar_tabla_imagenes(db)
+    with db.cursor() as cursor:
+        cursor.execute("SELECT imagen FROM proyecto_imagenes WHERE id = %s", (imagen_id,))
+        fila = cursor.fetchone()
+    if not fila:
+        abort(404)
+
+    imagen = fila[0]
+    if imagen.startswith(("http://", "https://")):
+        return redirect(imagen)
+    if not imagen.startswith("data:") or ";base64," not in imagen:
+        abort(404)
+
+    cabecera, contenido = imagen.split(",", 1)
+    mime_type = cabecera[len("data:"):].split(";")[0] or "image/jpeg"
+    respuesta = Response(base64.b64decode(contenido), mimetype=mime_type)
+    # Cada id de imagen nunca cambia de contenido: se puede cachear un año en el navegador y en Vercel.
+    respuesta.headers["Cache-Control"] = "public, max-age=31536000, s-maxage=31536000, immutable"
+    return respuesta
 
 
 # ---- RUTAS ADMIN: Gestión de proyectos ----
@@ -416,28 +543,27 @@ def admin_crear_proyecto():
     titulo = request.form.get("titulo", "").strip()
     descripcion = request.form.get("descripcion", "").strip()
     fecha = request.form.get("fecha")
-    archivo_imagen = request.files.get("imagen")
+    imagenes = leer_imagenes_subidas()
 
-    if not titulo or not archivo_imagen:
+    if not titulo or not imagenes:
         return redirect(url_for("admin") + "?error=campos_requeridos")
 
-    file_bytes = archivo_imagen.read()
-    mime_type = archivo_imagen.mimetype or "image/jpeg"
-    base64_encoded = base64.b64encode(file_bytes).decode("utf-8")
-    imagen_url = f"data:{mime_type};base64,{base64_encoded}"
-
     db = get_db()
+    asegurar_tabla_imagenes(db)
     cursor = db.cursor()
+    # imagen_url guarda la portada (primera imagen) por compatibilidad; la galería va en proyecto_imagenes
     if fecha:
         cursor.execute(
-            "INSERT INTO proyectos (titulo, descripcion, fecha, imagen_url) VALUES (%s, %s, %s, %s)",
-            (titulo, descripcion, fecha, imagen_url),
+            "INSERT INTO proyectos (titulo, descripcion, fecha, imagen_url) VALUES (%s, %s, %s, %s) RETURNING id",
+            (titulo, descripcion, fecha, imagenes[0]),
         )
     else:
         cursor.execute(
-            "INSERT INTO proyectos (titulo, descripcion, imagen_url) VALUES (%s, %s, %s)",
-            (titulo, descripcion, imagen_url),
+            "INSERT INTO proyectos (titulo, descripcion, imagen_url) VALUES (%s, %s, %s) RETURNING id",
+            (titulo, descripcion, imagenes[0]),
         )
+    proyecto_id = cursor.fetchone()[0]
+    guardar_imagenes(db, proyecto_id, imagenes)
 
     db.commit()
     cursor.close()
