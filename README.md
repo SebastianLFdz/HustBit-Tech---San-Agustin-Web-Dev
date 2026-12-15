@@ -20,7 +20,7 @@ El proyecto incluye `vercel.json` y `api/index.py`, que indican a Vercel que deb
 - `SECRET_KEY`: una clave aleatoria para las sesiones.
 - `DATABASE_URL`: cadena de conexión de Neon. La pone y la actualiza la integración de Neon en Vercel (también cuando se rota la contraseña), así que no hace falta copiarla a mano.
 - `DATABASE_NAME`: base de datos de este sitio dentro del proyecto de Neon (`neondb`). Es necesaria porque el `DATABASE_URL` de la integración apunta a otra base del mismo proyecto.
-- `EMAIL_USER`, `EMAIL_PASS` y, opcionalmente, `RECEIVER_EMAIL`: para el formulario de contacto.
+- `RESEND_API_KEY` y, opcionalmente, `RECEIVER_EMAIL`: el formulario de contacto envía los mensajes con Resend.
 - `GOOGLE_PLACES_API_KEY`: API key de Google Cloud con **Places API (New)** habilitada. La página Referencias la usa para mostrar la calificación y las reseñas de Google del negocio (Google entrega como máximo 5 reseñas). Sin esta variable, la página muestra solo los enlaces a Google. No la guardes en archivos del repositorio.
 - `GOOGLE_PLACE_ID` (opcional): Place ID del negocio; por defecto `ChIJxzbSh5WXYoYRn0S62IxXRRw` (San Agustín Cocinas Mármol y Granito).
 
@@ -40,4 +40,4 @@ La primera vez que se inicia sesión con ella, la aplicación la reemplaza por s
 
 No es necesario establecer un framework desde el panel: Vercel detecta la función Python definida en `api/index.py`.
 
-La aplicación conserva SQLite para desarrollo local. Vercel no ofrece almacenamiento persistente en el sistema de archivos de una función serverless, así que las altas de reseñas y cualquier cambio en `sanagustin.db` no deben considerarse permanentes en producción. Para conservar esos datos hay que conectar una base de datos externa antes de habilitar esa funcionalidad en producción.
+Todos los datos (proyectos, imágenes y usuarios) se guardan en Postgres de Neon. Para ejecutar el sitio en local, crea un archivo `test.env` (está en `.gitignore`) con `DATABASE_URL` apuntando a la base `neondb`; la app lo carga al iniciar. El archivo `sanagustin.db` es de una versión anterior con SQLite y la aplicación ya no lo usa.
