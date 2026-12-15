@@ -18,6 +18,8 @@ La aplicación queda disponible en `http://127.0.0.1:5000`.
 El proyecto incluye `vercel.json` y `api/index.py`, que indican a Vercel que debe ejecutar la aplicación Flask. En el proyecto de Vercel configura estas variables de entorno:
 
 - `SECRET_KEY`: una clave aleatoria para las sesiones.
+- `DATABASE_URL`: cadena de conexión de Neon. La pone y la actualiza la integración de Neon en Vercel (también cuando se rota la contraseña), así que no hace falta copiarla a mano.
+- `DATABASE_NAME`: base de datos de este sitio dentro del proyecto de Neon (`neondb`). Es necesaria porque el `DATABASE_URL` de la integración apunta a otra base del mismo proyecto.
 - `EMAIL_USER`, `EMAIL_PASS` y, opcionalmente, `RECEIVER_EMAIL`: para el formulario de contacto.
 - `GOOGLE_PLACES_API_KEY`: API key de Google Cloud con **Places API (New)** habilitada. La página Referencias la usa para mostrar la calificación y las reseñas de Google del negocio (Google entrega como máximo 5 reseñas). Sin esta variable, la página muestra solo los enlaces a Google. No la guardes en archivos del repositorio.
 - `GOOGLE_PLACE_ID` (opcional): Place ID del negocio; por defecto `ChIJxzbSh5WXYoYRn0S62IxXRRw` (San Agustín Cocinas Mármol y Granito).

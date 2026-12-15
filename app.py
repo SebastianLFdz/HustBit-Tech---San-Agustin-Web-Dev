@@ -32,23 +32,29 @@ load_dotenv(os.path.join(BASE_DIR, "test.env"))
 app = Flask(__name__)
 app.secret_key = os.environ.get("SECRET_KEY", "clave-segura-local")
 
+def _conectar(**opciones):
+    db_url = os.environ.get("DATABASE_URL")
+    if not db_url:
+        raise ValueError("La variable de entorno DATABASE_URL no está configurada.")
+    # La integración de Neon en Vercel mantiene DATABASE_URL al día cuando se rota
+    # la contraseña, pero apunta a otra base del mismo proyecto de Neon;
+    # DATABASE_NAME elige la base de este sitio.
+    nombre = os.environ.get("DATABASE_NAME")
+    if nombre:
+        opciones["dbname"] = nombre
+    return psycopg.connect(db_url, **opciones)
+
+
 # Función para conectarnos a Neon
 def get_db_connection():
-    db_url = os.environ.get('DATABASE_URL') 
-    
-    # En la nueva versión, usamos row_factory en lugar de cursor_factory
-    conn = psycopg.connect(db_url, row_factory=dict_row)
-    return conn
+    return _conectar(row_factory=dict_row)
 
 
 # ---- Conexión a base de datos ----
 def get_db() -> Connection:
     db = getattr(g, "_database", None)
     if db is None:
-        db_url = os.environ.get("DATABASE_URL")
-        if not db_url:
-            raise ValueError("La variable de entorno DATABASE_URL no está configurada.")
-        db = g._database = psycopg.connect(db_url)
+        db = g._database = _conectar()
     return db
 
 
